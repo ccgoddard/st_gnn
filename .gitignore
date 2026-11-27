@@ -1,0 +1,18 @@
+# Data and generated results
+data/
+results/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment variables and secrets
+.env
+
+# OS files
+.DS_Store

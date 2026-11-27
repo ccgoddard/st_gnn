@@ -1,0 +1,11 @@
+scanpy
+anndata
+numpy
+pandas
+scipy
+matplotlib
+scikit-learn
+jupyterlab
+h5py
+torch
+torch-geometric

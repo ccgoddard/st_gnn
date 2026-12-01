@@ -93,20 +93,23 @@ def plot_clusters(adata, labels, output_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input",
-        type=Path,
-        default=Path("data/processed/mouse_brain_processed.h5ad"))
+                        type=Path,
+                        default=Path("data/processed/mouse_brain_processed.h5ad"))
     parser.add_argument("--output",
-        type=Path,
-        default=Path("data/processed/mouse_brain_pca_baseline.h5ad"))
+                        type=Path,
+                        default=Path("data/processed/mouse_brain_pca_baseline.h5ad"))
+    parser.add_argument("--results-dir",
+                        type=Path,
+                        default=Path("results"))
     parser.add_argument("--n-components",
-        type=int,
-        default=50)
+                        type=int,
+                        default=50)
     parser.add_argument("--n-clusters",
-        type=int,
-        required=True)
+                        type=int,
+                        required=True)
     parser.add_argument("--seed",
-        type=int,
-        default=42)
+                        type=int,
+                        default=42)
     args = parser.parse_args()
 
     if not args.input.exists():
@@ -147,7 +150,7 @@ def main():
     adata.write_h5ad(args.output)
 
     # Save evaluation metrics.
-    metrics_path = Path("results/pca_metrics.json")
+    metrics_path = Path(args.results_dir / "pca_metrics.json")
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     with open(metrics_path, "w", encoding="utf-8") as handle:
         json.dump(metrics, handle, indent=4)
@@ -156,7 +159,7 @@ def main():
     plot_clusters(
         adata,
         labels,
-        Path("results/pca_clusters.png")
+        Path(args.results_dir / "pca_clusters.png")
     )
     
     # Print summary.

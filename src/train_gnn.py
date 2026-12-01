@@ -151,6 +151,9 @@ def main():
     parser.add_argument("--output",
                         type=Path,
                         default=Path("data/processed/mouse_brain_gcn.h5ad"))
+    parser.add_argument("--results-dir",
+                        type=Path,
+                        default=Path("results"))
     parser.add_argument("--n-clusters",
                         type=int,
                         required=True)
@@ -220,19 +223,19 @@ def main():
     adata.write_h5ad(args.output)
 
     # Save model weights.
-    model_path = Path("data/processed/gcn_model.pt")
+    model_path = Path(args.output.parent / "gcn_model.pt")
     model_path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), model_path)
 
     # Save evaluation metrics.
-    metrics_path = Path("results/gcn_metrics.json")
+    metrics_path = Path(args.results_dir / "gcn_metrics.json")
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     with open(metrics_path, "w", encoding="utf-8") as handle:
         json.dump(metrics, handle, indent=4)
 
     # Generate visualizations.
-    plot_clusters(adata, labels, Path("results/gcn_clusters.png"))
-    plot_training_loss(loss_history, Path("results/gcn_training_loss.png"))
+    plot_clusters(adata, labels, Path(args.results_dir / "gcn_clusters.png"))
+    plot_training_loss(loss_history, Path(args.results_dir / "gcn_training_loss.png"))
 
     # Print summary.
     print("\nGCN clustering metrics:")

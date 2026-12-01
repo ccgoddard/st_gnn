@@ -2,18 +2,6 @@
 
 An investigation into the application of Graph Neural Networks (GNNs) to spatial transcriptomics data, exploring whether incorporating spatial relationships improves the identification of spatially organized gene expression domains.
 
-## Project Overview
-
-Spatial transcriptomics combines gene expression measurements with spatial information about their locations within tissue. This provides an opportunity to investigate not only which genes are expressed, but also how expression patterns relate to tissue organization.
-
-This project investigates whether graph-based neural network approaches can improve clustering of spatial transcriptomics data compared with conventional methods that rely exclusively on gene expression.
-
-The project uses the Adult Mouse Brain Section 1 (Coronal) dataset from 10x Genomics.
-
-## Research Question
-
-Does incorporating spatial information through graph neural networks improve the separation and spatial organization of gene expression domains compared with conventional expression-based clustering?
-
 ## Dataset
 
 **Source:** [10x Genomics](https://www.10xgenomics.com/)
@@ -42,8 +30,6 @@ The planned analysis consists of the following stages:
    - Spatial neighbor agreement
 6. **Visualization:** Examine the resulting spatial cluster distributions.
 
-A comparison between Graph Convolutional Networks (GCNs) and Graph Attention Networks (GATs) is a potential extension.
-
 ## Technology Stack
 
 - Python
@@ -56,24 +42,6 @@ A comparison between Graph Convolutional Networks (GCNs) and Graph Attention Net
 - scikit-learn
 - Matplotlib
 - Docker
-
-## Project Structure
-
-```text
-st_gnn/
-├── data/               # Dataset files (not tracked by Git)
-├── results/            # Generated outputs (not tracked by Git)
-├── src/                # Source code
-├── notebooks/          # Exploratory analysis
-├── Dockerfile          # Container configuration
-├── docker-compose.yml  # Docker Compose configuration
-├── requirements.txt    # Python dependencies
-└── README.md
-```
-
-## Status
-
-Project currently in development.
 
 ## References
 

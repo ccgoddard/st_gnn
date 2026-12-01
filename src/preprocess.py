@@ -1,3 +1,7 @@
+"""
+Preprocessing of Visium data (Normalization, Log transformation, Selection of n highly-variable genes).
+Stored in an AnnData object.
+"""
 from pathlib import Path
 import argparse
 import scanpy as sc

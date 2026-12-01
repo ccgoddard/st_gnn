@@ -41,19 +41,12 @@ def load_graph(input_path, device):
     else:
         X = np.asarray(adata.X)
 
-    x = torch.tensor(X,
-                     dtype=torch.float32,
-                     device=device)
+    x = torch.tensor(X, dtype=torch.float32, device=device)
 
     # Convert adjacency matrix into PyG edge_index
     adjacency = adata.obsp["spatial_connectivities"].tocoo()
     edge_index = torch.tensor(
-        np.vstack(
-            (
-                adjacency.row,
-                adjacency.col
-            )
-        ),
+        np.vstack((adjacency.row, adjacency.col)),
         dtype=torch.long,
         device=device
     )

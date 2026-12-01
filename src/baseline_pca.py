@@ -38,9 +38,7 @@ def run_pca(adata, n_components=50, seed=42):
 
     # Store PCA info in AnnData object
     adata.obsm["X_pca"] = X_pca
-    adata.uns["pca_explained_variance_ratio"] = (
-        pca.explained_variance_ratio_
-    )
+    adata.uns["pca_explained_variance_ratio"] = (pca.explained_variance_ratio_)
     return adata, X_pca, pca
 
 def cluster_pca(X_pca, n_clusters=8, seed=42):
@@ -87,56 +85,32 @@ def plot_clusters(adata, labels, output_path):
         loc="best"
     )
     ax.add_artist(legend)
-    output_path.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-    fig.savefig(
-        output_path,
-        dpi=300,
-        bbox_inches="tight"
-    )
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__
-    )
-    parser.add_argument(
-        "--input",
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input",
         type=Path,
-        default=Path(
-            "data/processed/mouse_brain_processed.h5ad"
-        )
-    )
-    parser.add_argument(
-        "--output",
+        default=Path("data/processed/mouse_brain_processed.h5ad"))
+    parser.add_argument("--output",
         type=Path,
-        default=Path(
-            "data/processed/mouse_brain_pca_baseline.h5ad"
-        )
-    )
-    parser.add_argument(
-        "--n-components",
+        default=Path("data/processed/mouse_brain_pca_baseline.h5ad"))
+    parser.add_argument("--n-components",
         type=int,
-        default=50
-    )
-    parser.add_argument(
-        "--n-clusters",
+        default=50)
+    parser.add_argument("--n-clusters",
         type=int,
-        required=True
-    )
-    parser.add_argument(
-        "--seed",
+        required=True)
+    parser.add_argument("--seed",
         type=int,
-        default=42
-    )
+        default=42)
     args = parser.parse_args()
 
     if not args.input.exists():
-        raise FileNotFoundError(
-            f"Could not find input file: {args.input}"
-        )
+        raise FileNotFoundError(f"Could not find input file: {args.input}")
 
     # Load processed AnnData object.
     adata = sc.read_h5ad(args.input)
@@ -157,43 +131,37 @@ def main():
     )
     # Store cluster assignments.
     adata.obs["pca_kmeans"] = labels.astype(str)
+
     # Evaluate clustering.
     metrics = evaluate_clustering(X_pca, labels)
+
     # Record analysis parameters.
     adata.uns["pca_baseline_parameters"] = {
         "n_components": args.n_components,
         "n_clusters": args.n_clusters,
         "seed": args.seed
     }
+
     # Save results.
-    args.output.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     adata.write_h5ad(args.output)
+
     # Save evaluation metrics.
     metrics_path = Path("results/pca_metrics.json")
-    metrics_path.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-    with open(
-        metrics_path,
-        "w",
-        encoding="utf-8"
-    ) as handle:
+    metrics_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(metrics_path, "w", encoding="utf-8") as handle:
         json.dump(metrics, handle, indent=4)
+
     # Generate spatial cluster visualization.
     plot_clusters(
         adata,
         labels,
         Path("results/pca_clusters.png")
     )
+    
     # Print summary.
     print("\nPCA explained variance:")
-    print(
-        f"{pca.explained_variance_ratio_.sum():.4f}"
-    )
+    print(f"{pca.explained_variance_ratio_.sum():.4f}")
     print("\nClustering metrics:")
 
     for metric, value in metrics.items():

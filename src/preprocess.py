@@ -111,6 +111,7 @@ def main():
     adata = load_spatial_data(args.data_dir)
     adata = preprocess(adata, args.n_top_genes)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    
     print(f"Saving processed data to {args.output}")
     adata.write_h5ad(args.output)
     print("Preprocessing complete!")

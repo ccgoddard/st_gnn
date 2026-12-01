@@ -42,26 +42,15 @@ def build_spatial_graph(adata, k: int = 6):
 
     # Add reverse connections.
     reverse_edges = directed_edges[:, ::-1]
-    undirected_edges = np.vstack(
-        (directed_edges, reverse_edges)
-    )
+    undirected_edges = np.vstack((directed_edges, reverse_edges))
     # Remove duplicate connections.
-    undirected_edges = np.unique(
-        undirected_edges,
-        axis=0
-    )
+    undirected_edges = np.unique(undirected_edges,axis=0)
 
     # Construct sparse adjacency matrix.
     adjacency = csr_matrix(
         (
-            np.ones(
-                undirected_edges.shape[0],
-                dtype=np.float32
-            ),
-            (
-                undirected_edges[:, 0],
-                undirected_edges[:, 1]
-            )
+            np.ones(undirected_edges.shape[0], dtype=np.float32),
+            (undirected_edges[:, 0], undirected_edges[:, 1])
         ),
         shape=(n_spots, n_spots)
     )
@@ -73,51 +62,30 @@ def build_spatial_graph(adata, k: int = 6):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__
-    )
-    parser.add_argument(
-        "--input",
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input",
         type=Path,
-        default=Path(
-            "data/processed/mouse_brain_processed.h5ad"
-        ),
-        help="Input processed AnnData file."
-    )
-    parser.add_argument(
-        "--output",
+        default=Path("data/processed/mouse_brain_processed.h5ad"),
+        help="Input processed AnnData file.")
+    parser.add_argument("--output",
         type=Path,
-        default=Path(
-            "data/processed/mouse_brain_processed.h5ad"
-        ),
-        help="Output AnnData file."
-    )
-    parser.add_argument(
-        "--k",
+        default=Path("data/processed/mouse_brain_processed.h5ad"),
+        help="Output AnnData file.")
+    parser.add_argument("--k",
         type=int,
         default=6,
-        help="Number of neighbours per spot."
-    )
+        help="Number of neighbours per spot.")
     args = parser.parse_args()
 
     if not args.input.exists():
-        raise FileNotFoundError(
-            f"Could not find input file: {args.input}"
-        )
+        raise FileNotFoundError(f"Could not find input file: {args.input}")
 
     adata = sc.read_h5ad(args.input)
-    adata = build_spatial_graph(
-        adata,
-        k=args.k
-    )
-    args.output.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    adata = build_spatial_graph(adata, k=args.k)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     adata.write_h5ad(args.output)
-    adjacency = adata.obsp[
-        "spatial_connectivities"
-    ]
+    adjacency = adata.obsp["spatial_connectivities"]
+
     print(f"Saved AnnData object to: {args.output}")
     print(f"Nodes: {adata.n_obs}")
     print(f"Directed edge entries: {adjacency.nnz}")

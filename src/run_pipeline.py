@@ -89,7 +89,7 @@ def run_step(command, log_handle, description):
     print(f"Completed: {description}")
 
 
-def run_experiment(config, input_path, overwrite=False):
+def run_experiment(config, input_path, image, scalefactors, overwrite=False):
     experiment_id = create_experiment_id(**config)
     processed_dir = (
         PROJECT_ROOT /
@@ -222,6 +222,28 @@ def run_experiment(config, input_path, overwrite=False):
             "Step 4: Evaluating spatial coherence"
         )
 
+        command = [
+            python,
+            "src/utils/draw_clusters.py",
+            "--baseline",
+            str(DEFAULT_INPUT),
+            "--pca",
+            str(pca_path),
+            "--gcn",
+            str(gcn_path),
+            "--image",
+            str(image),
+            "--scalefactors",
+            str(scalefactors),
+            "--output-dir",
+            str(results_dir / "cluster_overlays")
+        ]
+        run_step(
+            command,
+            log_handle,
+            "Step 5: Creating hi-res image overlays of PCA and GCN results."
+        )
+
     print(f"\nExperiment completed: {experiment_id}")
     print(f"Results saved to: {results_dir}")
 
@@ -289,6 +311,16 @@ def main():
         action="store_true",
         help="Replace existing experiment directories."
     )
+    parser.add_argument(
+        "--image",
+        default="data/raw/mousebrain/spatial/tissue_hires_image.png",
+        help="Path to the original high-resolution tissue image."
+    )
+    parser.add_argument(
+        "--scalefactors",
+        default="data/raw/mousebrain/spatial/scalefactors_json.json",
+        help="Path to the 10x scalefactors JSON."
+    )
     args = parser.parse_args()
 
     input_path = (
@@ -346,7 +378,7 @@ def main():
         print(
             f"\nExperiment {index}/{len(experiments)}"
         )
-        run_experiment(config, input_path, overwrite=args.overwrite)
+        run_experiment(config, input_path, args.image, args.scalefactors, overwrite=args.overwrite)
     print("\nAll experiments completed successfully.")
 
 if __name__ == "__main__":

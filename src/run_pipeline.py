@@ -14,7 +14,6 @@ DEFAULT_INPUT = Path(
     "data/processed/mouse_brain_processed.h5ad"
 )
 
-
 def create_experiment_id(
     k,
     clusters,
@@ -68,7 +67,6 @@ def run_step(command, log_handle, description):
         ) from error
 
     print(f"Completed: {description}")
-
 
 def run_experiment(config, input_path, image, scalefactors, overwrite=False):
     experiment_id = create_experiment_id(**config)
@@ -247,7 +245,6 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
 
     print(f"\nExperiment completed: {experiment_id}")
     print(f"Results saved to: {results_dir}")
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,

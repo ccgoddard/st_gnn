@@ -1,42 +1,44 @@
 #!/usr/bin/env python3
 """
-Generate Matplotlib figures from the JSON metrics produced by the spatial GNN
-pipeline.
+Generate one combined figure of PCA-versus-GCN difference heatmaps.
 
-Expected layout:
-    project/
-    ├── results/
-    │   ├── experiment_1/
-    │   │   ├── ari_metrics.json
-    │   │   ├── pca_metrics.json
-    │   │   ├── gcn_metrics.json
-    │   │   └── spatial_metrics.json
-    │   └── experiment_2/
-    │       └── ...
+The heatmaps use:
+  - ARI against the SPIRAL "region" reference annotation
+  - Silhouette score
+  - Davies-Bouldin score
+  - Calinski-Harabasz score
+  - FNSC
+  - Mean Moran's I
 
-Figures are written to:
-    results/plots/<experiment_name>/
+Rows represent the number of clusters and columns represent k (number of
+neighbours). Each cell is GCN minus PCA. Positive values therefore favour GCN
+for metrics where larger is better; for Davies-Bouldin, negative values favour
+GCN because lower is better.
 
-Run from the project root:
-    python src/utils/plot-results.py
+If multiple experiment directories share the same k and cluster count (for
+example, different random seeds), values are averaged before calculating the
+difference.
 
-Optional paths:
-    python src/utils/plot-results.py --results-dir results
-    python src/utils/plot-results.py --results-dir results --output-dir results/figures
+Expected experiment directory contents:
+  ari_metrics.json
+  pca_metrics.json
+  gcn_metrics.json
+  spatial_metrics.json
 """
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
 
 def load_json(directory: Path, stem: str):
-    """Load a JSON file by its expected name, allowing suffixes such as _1."""
+    """Load an expected JSON file, allowing suffixes such as _1."""
     exact_path = directory / f"{stem}.json"
-
     if exact_path.exists():
         path = exact_path
     else:
@@ -49,192 +51,236 @@ def load_json(directory: Path, stem: str):
         return json.load(file)
 
 
-def plot_internal_metrics(experiment_dir: Path, output_dir: Path):
-    """Compare PCA and GCN internal clustering metrics."""
-    pca = load_json(experiment_dir, "pca_metrics")
-    gcn = load_json(experiment_dir, "gcn_metrics")
-
-    if pca is None or gcn is None:
-        print(f"  Skipping internal metrics: PCA or GCN JSON missing.")
-        return
-
-    metric_keys = [
-        ("silhouette_score", "Silhouette score"),
-        ("davies_bouldin_score", "Davies–Bouldin score"),
-        ("calinski_harabasz_score", "Calinski–Harabasz score"),
-    ]
-
-    methods = ["PCA", "GCN"]
-    metric_data = [pca, gcn]
-
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4))
-    for ax, (key, title) in zip(axes, metric_keys):
-        values = [data.get(key, np.nan) for data in metric_data]
-        ax.bar(methods, values)
-        ax.set_title(title)
-        ax.set_ylabel("Score")
-        ax.grid(axis="y", alpha=0.3)
-        ax.set_axisbelow(True)
-
-        for index, value in enumerate(values):
-            if np.isfinite(value):
-                ax.text(index, value, f"{value:.3g}", ha="center", va="bottom")
-
-    fig.suptitle("Internal clustering metrics: PCA vs GCN")
-    fig.tight_layout()
-    fig.savefig(output_dir / "internal_clustering_metrics.png", dpi=300,
-                bbox_inches="tight")
-    plt.close(fig)
+def parse_experiment_parameters(experiment_name: str):
+    """Extract k and cluster count from an experiment directory name."""
+    k_match = re.search(r"(?:^|_)k(\d+)(?:_|$)", experiment_name)
+    clusters_match = re.search(r"(?:^|_)clusters(\d+)(?:_|$)", experiment_name)
+    if not k_match or not clusters_match:
+        return None
+    return int(k_match.group(1)), int(clusters_match.group(1))
 
 
-def plot_ari_metrics(experiment_dir: Path, output_dir: Path):
-    """Compare PCA and GCN ARI scores against each reference annotation."""
+def extract_scalar_metrics(experiment_dir: Path):
+    """Return scalar metric values for PCA and GCN from one experiment."""
+    metrics = {}
+
+    # ARI: deliberately retain only the broader "region" annotation.
     ari_data = load_json(experiment_dir, "ari_metrics")
-
-    if ari_data is None:
-        print("  Skipping ARI plot: ari_metrics JSON missing.")
-        return
-
-    results = ari_data.get("results", [])
-    annotations = list(dict.fromkeys(
-        item.get("reference_annotation") for item in results
-        if item.get("reference_annotation") is not None
-    ))
-
-    if not annotations:
-        print("  Skipping ARI plot: no reference annotation results found.")
-        return
-
-    methods = ["PCA + K-means", "GCN + K-means"]
-    x = np.arange(len(annotations))
-    width = 0.35
-
-    fig, ax = plt.subplots(figsize=(7, 5))
-    for offset, method in [(-width / 2, methods[0]), (width / 2, methods[1])]:
-        values = []
-        for annotation in annotations:
-            match = next(
-                (item["ari"] for item in results
-                 if item.get("reference_annotation") == annotation
-                 and item.get("clustering_method") == method),
-                np.nan,
+    if ari_data is not None:
+        for item in ari_data.get("results", []):
+            if item.get("reference_annotation") != "region":
+                continue
+            method_name = item.get("clustering_method", "")
+            method = "PCA" if method_name.startswith("PCA") else (
+                "GCN" if method_name.startswith("GCN") else None
             )
-            values.append(match)
+            if method is not None:
+                try:
+                    metrics[(method, "ari_region")] = float(item["ari"])
+                except (KeyError, TypeError, ValueError):
+                    pass
 
-        bars = ax.bar(x + offset, values, width, label=method)
-        ax.bar_label(bars, fmt="%.3f", padding=3)
+    # Internal clustering metrics are stored in separate PCA and GCN files.
+    internal_metrics = {
+        "silhouette_score": "silhouette",
+        "davies_bouldin_score": "davies_bouldin",
+        "calinski_harabasz_score": "calinski_harabasz",
+    }
+    for method in ("PCA", "GCN"):
+        data = load_json(experiment_dir, f"{method.lower()}_metrics")
+        if data is None:
+            continue
+        for json_key, metric_name in internal_metrics.items():
+            try:
+                metrics[(method, metric_name)] = float(data[json_key])
+            except (KeyError, TypeError, ValueError):
+                pass
 
-    ax.set_title("Agreement with SPIRAL reference annotations")
-    ax.set_ylabel("Adjusted Rand Index (ARI)")
-    ax.set_xticks(x)
-    ax.set_xticklabels(annotations)
-    ax.axhline(0, linewidth=0.8)
-    ax.legend()
-    ax.grid(axis="y", alpha=0.3)
-    ax.set_axisbelow(True)
-
-    fig.tight_layout()
-    fig.savefig(output_dir / "ari_comparison.png", dpi=300,
-                bbox_inches="tight")
-    plt.close(fig)
-
-
-def plot_spatial_metrics(experiment_dir: Path, output_dir: Path):
-    """Compare spatial summary metrics, cluster Moran's I, and cluster sizes."""
+    # Spatial summary metrics are stored under PCA and GCN keys.
     spatial = load_json(experiment_dir, "spatial_metrics")
+    if spatial is not None:
+        for method in ("PCA", "GCN"):
+            if method not in spatial:
+                continue
+            for json_key, metric_name in (
+                ("fnsc", "fnsc"),
+                ("mean_morans_i", "mean_morans_i"),
+            ):
+                try:
+                    metrics[(method, metric_name)] = float(
+                        spatial[method][json_key]
+                    )
+                except (KeyError, TypeError, ValueError):
+                    pass
 
-    if spatial is None:
-        print("  Skipping spatial plots: spatial_metrics JSON missing.")
+    return metrics
+
+
+def collect_metric_data(experiments):
+    """Collect metric observations across all experiment directories."""
+    observations = []
+    for experiment_dir in experiments:
+        parameters = parse_experiment_parameters(experiment_dir.name)
+        if parameters is None:
+            print(
+                f"Skipping '{experiment_dir.name}': directory name does not "
+                "contain both k<number> and clusters<number>."
+            )
+            continue
+
+        k_value, cluster_count = parameters
+        metrics = extract_scalar_metrics(experiment_dir)
+        for (method, metric), value in metrics.items():
+            observations.append({
+                "k": k_value,
+                "clusters": cluster_count,
+                "method": method,
+                "metric": metric,
+                "value": value,
+                "experiment": experiment_dir.name,
+            })
+    return observations
+
+
+def plot_metric_difference_heatmaps(experiments, output_dir: Path):
+    """Create one 2x3 figure containing all GCN-minus-PCA metric heatmaps."""
+    observations = collect_metric_data(experiments)
+    if not observations:
+        print("No metric data found; skipping difference heatmaps.")
         return
 
-    methods = [method for method in ("PCA", "GCN") if method in spatial]
-    if not methods:
-        print("  Skipping spatial plots: PCA/GCN sections not found.")
+    data = pd.DataFrame(observations)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    metric_info = {
+        "ari_region": ("Region ARI", True),
+        "silhouette": ("Silhouette score", True),
+        "davies_bouldin": ("Davies–Bouldin score", False),
+        "calinski_harabasz": ("Calinski–Harabasz score", True),
+        "fnsc": ("FNSC", True),
+        "mean_morans_i": ("Mean Moran's I", True),
+    }
+
+    # Establish one common grid so every panel has identical x/y coordinates.
+    all_k = sorted(data["k"].unique())
+    all_clusters = sorted(data["clusters"].unique())
+    if not all_k or not all_clusters:
+        print("No valid k/cluster combinations found.")
         return
 
-    # Summary metrics: FNSC and mean Moran's I.
-    summary_metrics = [
-        ("fnsc", "FNSC"),
-        ("mean_morans_i", "Mean Moran's I"),
-    ]
+    matrices = {}
+    for metric in metric_info:
+        metric_data = data[data["metric"] == metric]
+        if metric_data.empty:
+            continue
 
-    fig, axes = plt.subplots(1, 2, figsize=(9, 4))
-    for ax, (key, title) in zip(axes, summary_metrics):
-        values = [spatial[method].get(key, np.nan) for method in methods]
-        bars = ax.bar(methods, values)
-        ax.bar_label(bars, fmt="%.3f", padding=3)
-        ax.set_title(title)
-        ax.set_ylabel("Score")
-        ax.grid(axis="y", alpha=0.3)
-        ax.set_axisbelow(True)
+        means = metric_data.pivot_table(
+            index=["clusters", "k"],
+            columns="method",
+            values="value",
+            aggfunc="mean",
+        )
+        if not {"PCA", "GCN"}.issubset(means.columns):
+            continue
 
-    fig.suptitle("Spatial coherence summary")
-    fig.tight_layout()
-    fig.savefig(output_dir / "spatial_summary_metrics.png", dpi=300,
-                bbox_inches="tight")
-    plt.close(fig)
+        difference = (means["GCN"] - means["PCA"]).unstack("k")
+        matrices[metric] = difference.reindex(
+            index=all_clusters, columns=all_k
+        )
 
-    # Cluster-level Moran's I and cluster sizes.
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    if not matrices:
+        print("No metrics had both PCA and GCN values.")
+        return
 
-    for method in methods:
-        cluster_morans = spatial[method].get("cluster_morans_i", {})
-        if cluster_morans:
-            cluster_ids = sorted(cluster_morans, key=lambda value: int(value))
-            moran_values = [cluster_morans[key] for key in cluster_ids]
-            axes[0].plot(cluster_ids, moran_values, marker="o", label=method)
-
-    axes[0].set_title("Moran's I by cluster")
-    axes[0].set_xlabel("Cluster")
-    axes[0].set_ylabel("Moran's I")
-    axes[0].legend()
-    axes[0].grid(alpha=0.3)
-
-    # Grouped bars make differences in cluster sizes easy to compare.
-    all_cluster_ids = sorted(
-        set().union(*[
-            set(spatial[method].get("cluster_sizes", {}).keys())
-            for method in methods
-        ]),
-        key=lambda value: int(value),
+    # Fixed 2x3 layout; unused panels are hidden if a metric is unavailable.
+    fig, axes = plt.subplots(
+        2, 3,
+        figsize=(24, 14),
+        sharex=True,
+        sharey=True,
+        constrained_layout=True,
     )
-    x = np.arange(len(all_cluster_ids))
-    width = 0.8 / max(len(methods), 1)
+    axes = axes.ravel()
 
-    for index, method in enumerate(methods):
-        sizes = spatial[method].get("cluster_sizes", {})
-        values = [sizes.get(cluster_id, 0) for cluster_id in all_cluster_ids]
-        offset = (index - (len(methods) - 1) / 2) * width
-        axes[1].bar(x + offset, values, width, label=method)
+    for ax, (metric, (display_name, larger_is_better)) in zip(
+        axes, metric_info.items()
+    ):
+        if metric not in matrices:
+            ax.set_visible(False)
+            continue
 
-    axes[1].set_title("Cluster sizes")
-    axes[1].set_xlabel("Cluster")
-    axes[1].set_ylabel("Number of spots")
-    axes[1].set_xticks(x)
-    axes[1].set_xticklabels(all_cluster_ids)
-    axes[1].legend()
-    axes[1].grid(axis="y", alpha=0.3)
-    axes[1].set_axisbelow(True)
+        matrix = matrices[metric]
+        values = matrix.to_numpy(dtype=float)
+        finite = values[np.isfinite(values)]
+        if finite.size == 0:
+            ax.set_visible(False)
+            continue
 
-    fig.tight_layout()
-    fig.savefig(output_dir / "cluster_spatial_metrics.png", dpi=300,
-                bbox_inches="tight")
+        # Each metric gets its own symmetric colour scale because units/ranges
+        # differ substantially between metrics.
+        limit = max(float(np.max(np.abs(finite))), 1e-12)
+        image = ax.imshow(
+            values,
+            aspect="auto",
+            cmap="coolwarm",
+            vmin=-limit,
+            vmax=limit,
+        )
+
+        ax.set_title(display_name, fontsize=18, fontweight="bold", pad=14)
+        ax.set_xticks(np.arange(len(all_k)))
+        ax.set_xticklabels(all_k, fontsize=14)
+        ax.set_yticks(np.arange(len(all_clusters)))
+        ax.set_yticklabels(all_clusters, fontsize=14)
+        ax.set_xlabel("k (number of neighbours)", fontsize=16, labelpad=10)
+        ax.set_ylabel("Number of clusters", fontsize=16, labelpad=10)
+        ax.tick_params(axis="both", which="major", labelsize=14, pad=6)
+
+        for row in range(values.shape[0]):
+            for col in range(values.shape[1]):
+                value = values[row, col]
+                if np.isfinite(value):
+                    ax.text(
+                        col, row, f"{value:+.3f}",
+                        ha="center", va="center", fontsize=12,
+                    )
+
+        direction = "higher" if larger_is_better else "lower"
+        colorbar = fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
+        colorbar.ax.tick_params(labelsize=12)
+        colorbar.ax.set_ylabel(
+            "GCN − PCA",
+            rotation=90,
+            va="bottom",
+            fontsize=12,
+        )
+
+    fig.suptitle(
+        "PCA vs GCN: Difference Heatmaps across Experimental Design",
+        fontsize=22,
+        fontweight="bold",
+    )
+
+    output_path = output_dir / "all_metric_difference_heatmaps.png"
+    fig.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
+    print(f"  Saved combined heatmap figure: {output_path}")
+    print(f"Combined difference heatmap saved under: {output_dir}")
 
 
-def find_experiments(results_dir: Path):
-    """Return experiment directories, excluding the generated plots folder."""
+def find_experiments(results_dir: Path, output_dir: Path):
+    """Find experiment folders, excluding the output folder if nested in results."""
+    output_dir = output_dir.resolve()
     return sorted(
         path for path in results_dir.iterdir()
-        if path.is_dir() and path.name != "plots"
+        if path.is_dir() and path.resolve() != output_dir
     )
 
 
 def main():
     project_root = Path(__file__).resolve().parents[2]
-
     parser = argparse.ArgumentParser(
-        description="Plot spatial GNN pipeline metrics from JSON files."
+        description="Generate PCA-versus-GCN metric difference heatmaps."
     )
     parser.add_argument(
         "--results-dir",
@@ -246,35 +292,26 @@ def main():
         "--output-dir",
         type=Path,
         default=None,
-        help="Figure output directory (default: <results-dir>/plots).",
+        help="Output directory (default: <results-dir>/difference_heatmaps).",
     )
     args = parser.parse_args()
 
     results_dir = args.results_dir.resolve()
-    output_root = (
+    output_dir = (
         args.output_dir.resolve()
         if args.output_dir is not None
-        else results_dir / "plots"
+        else results_dir / "difference_heatmaps"
     )
 
     if not results_dir.exists():
         raise FileNotFoundError(f"Results directory not found: {results_dir}")
 
-    experiments = find_experiments(results_dir)
+    experiments = find_experiments(results_dir, output_dir)
     if not experiments:
         print(f"No experiment subdirectories found in {results_dir}")
         return
 
-    for experiment_dir in experiments:
-        output_dir = output_root / experiment_dir.name
-        output_dir.mkdir(parents=True, exist_ok=True)
-
-        print(f"Plotting experiment: {experiment_dir.name}")
-        plot_internal_metrics(experiment_dir, output_dir)
-        plot_ari_metrics(experiment_dir, output_dir)
-        plot_spatial_metrics(experiment_dir, output_dir)
-
-    print(f"\nFigures saved under: {output_root}")
+    plot_metric_difference_heatmaps(experiments, output_dir)
 
 
 if __name__ == "__main__":

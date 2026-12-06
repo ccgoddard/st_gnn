@@ -118,7 +118,7 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
         # 1. Build spatial graph
         command = [
             python,
-            "src/build_graph.py",
+            "src/pipeline/build_graph.py",
             "--input",
             str(input_path),
             "--output",
@@ -135,7 +135,7 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
         # 2. PCA baseline
         command = [
             python,
-            "src/baseline_pca.py",
+            "src/pipeline/baseline_pca.py",
             "--input",
             str(graph_path),
             "--output",
@@ -158,7 +158,7 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
         # 3. GCN training
         command = [
             python,
-            "src/train_gnn.py",
+            "src/pipeline/train_gnn.py",
             "--input",
             str(graph_path),
             "--output",
@@ -187,7 +187,7 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
         # 4. Spatial coherence evaluation
         command = [
             python,
-            "src/evaluate_spatial.py",
+            "src/pipeline/evaluate_spatial.py",
             "--graph-input",
             str(graph_path),
             "--pca-input",
@@ -206,7 +206,7 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
         # 5. Compare PCA and GCN clusters with SPIRAL reference annotations.
         command = [
             python,
-            "src/evaluate_ari.py",
+            "src/pipeline/evaluate_ari.py",
             "--metadata",
             str(PROJECT_ROOT / "data" / "supplemental" / "10X_DAPI_meta.csv"),
             "--pca",
@@ -225,7 +225,7 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
         # 6. Create cluster overlays on the original tissue image.
         command = [
             python,
-            "src/utils/draw_clusters.py",
+            "src/pipeline/draw_clusters.py",
             "--baseline",
             str(DEFAULT_INPUT),
             "--pca",

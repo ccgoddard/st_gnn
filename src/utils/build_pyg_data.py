@@ -35,7 +35,6 @@ def load_pyg_data(input_path: Path) -> Data:
     data = Data(x=x, edge_index=edge_index)
     return data
 
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input",
@@ -61,7 +60,6 @@ def main():
         f"Number of features per node: "
         f"{data.num_node_features}"
     )
-
 
 if __name__ == "__main__":
     main()

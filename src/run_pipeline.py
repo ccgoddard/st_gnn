@@ -1,24 +1,5 @@
 """
 Master experiment runner for the spatial transcriptomics GNN project.
-
-Runs:
-    1. Spatial graph construction
-    2. PCA baseline
-    3. GCN training
-    4. Spatial coherence evaluation
-
-Example:
-    python src/run_pipeline.py
-
-    python src/run_pipeline.py \
-        --k-values 4 6 8 12 \
-        --cluster-values 6 8 10
-
-    python src/run_pipeline.py \
-        --k-values 6 8 \
-        --cluster-values 8 \
-        --epochs-values 100 200 \
-        --seeds 42 123
 """
 from pathlib import Path
 from itertools import product
@@ -222,6 +203,26 @@ def run_experiment(config, input_path, image, scalefactors, overwrite=False):
             "Step 4: Evaluating spatial coherence"
         )
 
+        # 5. Compare PCA and GCN clusters with SPIRAL reference annotations.
+        command = [
+            python,
+            "src/evaluate_ari.py",
+            "--metadata",
+            str(PROJECT_ROOT / "data" / "supplemental" / "10X_DAPI_meta.csv"),
+            "--pca",
+            str(pca_path),
+            "--gcn",
+            str(gcn_path),
+            "--output",
+            str(results_dir / "ari_metrics.json"),
+        ]
+        run_step(
+            command,
+            log_handle,
+            "Step 5: Evaluating agreement with SPIRAL annotations (ARI)"
+        )
+
+        # 6. Create cluster overlays on the original tissue image.
         command = [
             python,
             "src/utils/draw_clusters.py",

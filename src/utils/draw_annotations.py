@@ -6,14 +6,27 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from PIL import Image
+from matplotlib.patches import Circle, Patch
 
-def get_hires_scale_factor(json_path):
-    """Read tissue_hires_scalef from the 10x scalefactors JSON."""
+def get_spatial_scale_factors(json_path):
+    """Read hires scale factor and Visium spot diameter from 10x JSON."""
     with open(json_path, "r") as file:
         scalefactors = json.load(file)
-    scale = float(scalefactors["tissue_hires_scalef"])
-    print(f"Using high-resolution scale factor: {scale}")
-    return scale
+
+    required = {"tissue_hires_scalef", "spot_diameter_fullres"}
+    missing = required.difference(scalefactors)
+    if missing:
+        raise ValueError(
+            f"{json_path} is missing required entries: {sorted(missing)}"
+        )
+
+    hires_scale = float(scalefactors["tissue_hires_scalef"])
+    spot_diameter_fullres = float(scalefactors["spot_diameter_fullres"])
+    spot_diameter_hires = spot_diameter_fullres * hires_scale
+
+    print(f"Using high-resolution scale factor: {hires_scale}")
+    print(f"Spot diameter at hires resolution: {spot_diameter_hires:.2f} pixels")
+    return hires_scale, spot_diameter_hires
 
 def load_annotations(coord_path, meta_path):
     """Load and match supplemental coordinates and annotations."""
@@ -54,44 +67,54 @@ def draw_overlay(
     annotations,
     annotation_column,
     scale_factor,
-    output_path
+    spot_diameter_hires,
+    output_path,
+    spot_scale=1.0
 ):
     """Draw annotated Visium spots over the tissue image."""
     categories = sorted(annotations[annotation_column].dropna().unique())
     cmap = plt.get_cmap("tab20", len(categories))
-    fig, ax = plt.subplots(figsize=(12, 12))
+    colors = cmap(np.arange(len(categories)))
+    color_by_category = dict(zip(categories, colors))
 
-    # Display the original tissue image.
+    x = annotations["y"].to_numpy(dtype=float) * scale_factor
+    y = annotations["x"].to_numpy(dtype=float) * scale_factor
+
+    radius = (spot_diameter_hires * spot_scale) / 2.0
+    values = annotations[annotation_column].to_numpy()
+
+    fig, ax = plt.subplots(figsize=(12, 12))
     ax.imshow(image)
 
-    # Plot each annotation category separately.
-    for index, category in enumerate(categories):
-        subset = annotations[annotations[annotation_column] == category]
-        # Apply the same rotation and reflection to spot coordinates.
-        x = subset["y"].to_numpy() * scale_factor
-        y = subset["x"].to_numpy() * scale_factor
-
-        ax.scatter(
-            x,
-            y,
-            s=13,
-            color=cmap(index),
-            label=f"{category} (n={len(subset)})",
-            alpha=0.85,
-            edgecolors="black",
-            linewidths=0.15
+    # Draw each spot with the nominal Visium capture diameter.
+    for category in categories:
+        mask = values == category
+        for spot_x, spot_y in zip(x[mask], y[mask]):
+            ax.add_patch(
+                Circle(
+                    (spot_x, spot_y),
+                    radius=radius,
+                    facecolor=color_by_category[category],
+                    edgecolor="none",
+                    alpha=0.95,
+                )
+            )
+    legend_handles = [
+        Patch(
+            facecolor=color_by_category[category],
+            edgecolor="none",
+            label=f"{category} (n={(values == category).sum()})",
         )
-    ax.set_title(
-        f"Spatial annotations: {annotation_column}",
-        fontsize=15
-    )
+        for category in categories
+    ]
 
+    ax.set_title(f"Spatial annotations: {annotation_column}", fontsize=15)
     ax.set_xlim(0, image.width)
     ax.set_ylim(image.height, 0)
     ax.set_aspect("equal")
     ax.axis("off")
-
     ax.legend(
+        handles=legend_handles,
         loc="upper left",
         bbox_to_anchor=(1.02, 1),
         fontsize=9,
@@ -102,7 +125,6 @@ def draw_overlay(
     plt.tight_layout()
     plt.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
-
     print(f"Saved: {output_path}")
 
 def main():
@@ -134,29 +156,51 @@ def main():
         help="Manually specify the high-resolution scale factor."
     )
     parser.add_argument(
+        "--spot-diameter",
+        type=float,
+        default=None,
+        help=(
+            "Manually specify the Visium spot diameter in full-resolution "
+            "pixels. By default, it is read from scalefactors_json.json."
+        ),
+    )
+    parser.add_argument(
+        "--spot-scale",
+        type=float,
+        default=1.0,
+        help=(
+            "Multiplier applied to the displayed spot diameter. 1.0 uses "
+            "the nominal diameter; slightly larger values can close small gaps."
+        ),
+    )
+    parser.add_argument(
         "--output-dir",
         default="results/annotations",
         help="Directory in which to save the annotation plots."
     )
     args = parser.parse_args()
+    if args.spot_scale <= 0:
+        parser.error("--spot-scale must be greater than zero.")
 
     # Load the tissue image.
     image = Image.open(args.image).convert("RGB")
     print(f"Loaded tissue image: {image.size[0]} x {image.size[1]} pixels")
 
-    # Load the processed AnnData object and retrieve the scale factor.
-    if args.scale_factor is not None:
-        scale_factor = args.scale_factor
-    else:
-        scale_factor = get_hires_scale_factor(args.scalefactors)
+    hires_scale, spot_diameter_hires = get_spatial_scale_factors(args.scalefactors)
+    # Allow either scale-factor or spot-diameter override independently.
+    if args.scale_factor is not None: hires_scale = args.scale_factor
+    if args.spot_diameter is not None: spot_diameter_hires = args.spot_diameter * hires_scale
+
+    spot_diameter_hires *= 1.0
+    print(f"Using hires spot diamter: {spot_diameter_hires:.2f} pixels")
 
     # Load and match the supplemental annotations.
     annotations = load_annotations(args.coord, args.meta)
 
     # Convert supplemental full-resolution coordinates
     # into high-resolution image coordinates.
-    x_scaled = annotations["x"].to_numpy() * scale_factor
-    y_scaled = annotations["y"].to_numpy() * scale_factor
+    x_scaled = annotations["x"].to_numpy(dtype=float) * hires_scale
+    y_scaled = annotations["y"].to_numpy(dtype=float) * hires_scale
 
     # Check that the coordinates fall within the image.
     outside = (
@@ -165,7 +209,6 @@ def main():
         | (y_scaled < 0)
         | (y_scaled >= image.height)
     )
-
     if outside.any():
         print(
             f"WARNING: {outside.sum()} spots fall outside "
@@ -183,8 +226,10 @@ def main():
         image=image,
         annotations=annotations,
         annotation_column="region",
-        scale_factor=scale_factor,
-        output_path=output_dir / "annotations_region.png"
+        scale_factor=hires_scale,
+        spot_diameter_hires=spot_diameter_hires,
+        output_path=output_dir / "annotations_region.png",
+        spot_scale=args.spot_scale
     )
 
     # Generate detailed annotation overlay.
@@ -192,8 +237,10 @@ def main():
         image=image,
         annotations=annotations,
         annotation_column="celltype_new",
-        scale_factor=scale_factor,
-        output_path=output_dir / "annotations_celltype_new.png"
+        scale_factor=hires_scale,
+        spot_diameter_hires=spot_diameter_hires,
+        output_path=output_dir / "annotations_celltype_new.png",
+        spot_scale=args.spot_scale
     )
 
     print("\nAnnotation overlays completed.")

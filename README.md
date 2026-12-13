@@ -1,6 +1,6 @@
-# Spatial Transcriptomics with Graph Neural Networks
+# Applying a Graph Convolutional Network on a Spatial Transcriptomics Dataset
 
-An investigation into the application of Graph Neural Networks (GNNs) to spatial transcriptomics data, exploring whether incorporating spatial relationships improves the identification of spatially organized gene expression domains.
+Training a GCN and comparing it to a PCA baseline using internal clustering and spatial coherence metrics. Final project for UoG STAT6801 F26.
 
 ## Dataset
 
